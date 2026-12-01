@@ -869,10 +869,16 @@ class UsuarioInMapaSerializer(UsuarioFotoApiMixin, serializers.ModelSerializer):
         return int(precio * 1000)
 
     def get_badge_mapa_url(self, obj):
-        return getattr(obj, 'active_plan_badge_mapa', None)
+        from suscripciones.temporadas import badge_mapa_efectivo
+        return badge_mapa_efectivo(
+            getattr(obj, 'active_plan_id', None), getattr(obj, 'active_plan_badge_mapa', None)
+        )
 
     def get_plan_user_badge_url(self, obj):
-        return getattr(obj, 'active_plan_user_badge', None)
+        from suscripciones.temporadas import user_badge_efectivo
+        return user_badge_efectivo(
+            getattr(obj, 'active_plan_id', None), getattr(obj, 'active_plan_user_badge', None)
+        )
 
     def get_plan_color(self, obj):
         return getattr(obj, 'active_plan_color', None)

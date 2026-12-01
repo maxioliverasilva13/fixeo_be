@@ -1,5 +1,8 @@
 from rest_framework import serializers
-from .models import Plan, Subscripcion, CampanaMarketing
+from django.db import transaction
+from django.utils import timezone
+
+from .models import Plan, Subscripcion, CampanaMarketing, TemporadaBadges, TemporadaBadgePlan
 
 
 class PlanSerializer(serializers.ModelSerializer):
@@ -9,6 +12,14 @@ class PlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = Plan
         fields = '__all__'
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Pines/insignias de la temporada vigente (si hay); el admin usa PlanAdminSerializer (valores base).
+        from .temporadas import badge_mapa_efectivo, user_badge_efectivo
+        data['badge_mapa_url'] = badge_mapa_efectivo(instance.id, data.get('badge_mapa_url'))
+        data['user_badge_url'] = user_badge_efectivo(instance.id, data.get('user_badge_url'))
+        return data
 
     def get_precio_tachado(self, obj):
         campana = self.context.get('campana_activa')
@@ -115,3 +126,75 @@ class UsuarioSubscripcionActivaSerializer(serializers.ModelSerializer):
         # normalmente es pago quedaba mostrada como "Premium $X/mes" en el
         # frontend, aunque el usuario no está pagando nada.
         return obj.campana_id is not None
+
+
+class TemporadaBadgePlanSerializer(serializers.ModelSerializer):
+    plan_nombre = serializers.CharField(source='plan.nombre', read_only=True)
+
+    class Meta:
+        model = TemporadaBadgePlan
+        fields = ['id', 'plan', 'plan_nombre', 'badge_mapa_url', 'user_badge_url']
+        read_only_fields = ['id', 'plan_nombre']
+
+
+class TemporadaBadgesSerializer(serializers.ModelSerializer):
+    """CRUD admin de temporadas. `badges` se reemplaza completo en cada escritura."""
+
+    badges = TemporadaBadgePlanSerializer(many=True, required=False)
+    vigente = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TemporadaBadges
+        fields = [
+            'id', 'nombre', 'fecha_inicio', 'fecha_fin', 'repetir_anualmente',
+            'activa', 'prioridad', 'decoracion_buscador_url', 'badges', 'vigente',
+            'created_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'vigente', 'created_at', 'updated_at']
+
+    def get_vigente(self, obj):
+        return obj.vigente_en(timezone.localdate())
+
+    def validate(self, attrs):
+        ini = attrs.get('fecha_inicio', getattr(self.instance, 'fecha_inicio', None))
+        fin = attrs.get('fecha_fin', getattr(self.instance, 'fecha_fin', None))
+        anual = attrs.get('repetir_anualmente', getattr(self.instance, 'repetir_anualmente', False))
+        if ini and fin and not anual and fin < ini:
+            raise serializers.ValidationError({'fecha_fin': 'La fecha de fin no puede ser anterior al inicio.'})
+        planes = [b['plan'].id for b in attrs.get('badges', [])]
+        if len(planes) != len(set(planes)):
+            raise serializers.ValidationError({'badges': 'Cada plan puede aparecer una sola vez.'})
+        return attrs
+
+    def _guardar_badges(self, temporada, badges):
+        user = self.context['request'].user if 'request' in self.context else None
+        TemporadaBadgePlan.objects.filter(temporada=temporada).delete()
+        TemporadaBadgePlan.objects.bulk_create([
+            TemporadaBadgePlan(
+                temporada=temporada,
+                plan=b['plan'],
+                badge_mapa_url=b.get('badge_mapa_url') or None,
+                user_badge_url=b.get('user_badge_url') or None,
+                created_by=user if user and user.is_authenticated else None,
+            )
+            for b in badges
+            if b.get('badge_mapa_url') or b.get('user_badge_url')
+        ])
+        # bulk_create no dispara post_save
+        from .temporadas import invalidar_cache
+        invalidar_cache()
+
+    @transaction.atomic
+    def create(self, validated_data):
+        badges = validated_data.pop('badges', [])
+        temporada = super().create(validated_data)
+        self._guardar_badges(temporada, badges)
+        return temporada
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        badges = validated_data.pop('badges', None)
+        temporada = super().update(instance, validated_data)
+        if badges is not None:
+            self._guardar_badges(temporada, badges)
+        return temporada

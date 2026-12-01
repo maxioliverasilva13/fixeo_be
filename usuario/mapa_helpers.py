@@ -97,6 +97,10 @@ def annotate_map_plan_rank(qs):
         active_plan_jobs=_plan_field_with_fallback(
             'cantidad_jobs', IntegerField(),
         ),
+        # id del plan efectivo: lo usa el serializer para resolver el pin de temporada.
+        active_plan_id=_plan_field_with_fallback(
+            'id', IntegerField(),
+        ),
         active_plan_badge_mapa=_plan_field_with_fallback(
             'badge_mapa_url', CharField(max_length=500),
         ),

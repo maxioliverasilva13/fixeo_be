@@ -154,3 +154,88 @@ class Subscripcion(BaseModel):
 
     def __str__(self):
         return f"Subscripción {self.user_id} - {self.plan_id}"
+
+class TemporadaBadges(BaseModel):
+    """Período (p. ej. Navidad) en el que los planes muestran pines/insignias especiales.
+
+    Fuera de cualquier temporada vigente se usan `Plan.badge_mapa_url` / `Plan.user_badge_url`.
+    Con `repetir_anualmente`, solo cuentan día y mes de las fechas (sirve para rangos que
+    cruzan el año, p. ej. 15/12 → 06/01).
+    """
+
+    nombre = models.CharField(max_length=80)
+    fecha_inicio = models.DateField()
+    fecha_fin = models.DateField()
+    repetir_anualmente = models.BooleanField(
+        default=False,
+        help_text='Si está activo, se repite todos los años usando solo día y mes.',
+    )
+    activa = models.BooleanField(default=True)
+    prioridad = models.IntegerField(
+        default=0,
+        help_text='Si dos temporadas se superponen, gana la de mayor prioridad.',
+    )
+    decoracion_buscador_url = models.URLField(
+        max_length=500, blank=True, null=True,
+        help_text=(
+            'Opcional. Tira decorativa (SVG animado, WebP, GIF o PNG) que se muestra colgando '
+            'sobre el buscador del mapa. Se repite a lo ancho, así que conviene una imagen que empalme.'
+        ),
+    )
+
+    class Meta:
+        db_table = 'temporada_badges'
+        verbose_name = 'Temporada de pines'
+        verbose_name_plural = 'Temporadas de pines'
+        ordering = ['-prioridad', 'fecha_inicio']
+
+    def __str__(self):
+        return f'{self.nombre} ({self.fecha_inicio:%d/%m} → {self.fecha_fin:%d/%m})'
+
+    def vigente_en(self, fecha) -> bool:
+        if not self.activa or self.is_deleted:
+            return False
+        if not self.repetir_anualmente:
+            return self.fecha_inicio <= fecha <= self.fecha_fin
+        hoy = (fecha.month, fecha.day)
+        ini = (self.fecha_inicio.month, self.fecha_inicio.day)
+        fin = (self.fecha_fin.month, self.fecha_fin.day)
+        if ini <= fin:
+            return ini <= hoy <= fin
+        # Cruza fin de año (ej. 15/12 → 06/01)
+        return hoy >= ini or hoy <= fin
+
+
+class TemporadaBadgePlan(BaseModel):
+    """Pin de mapa / insignia redonda de un plan durante una temporada.
+    Un campo vacío = se usa el del plan."""
+
+    temporada = models.ForeignKey(TemporadaBadges, on_delete=models.CASCADE, related_name='badges')
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name='badges_temporada')
+    badge_mapa_url = models.URLField(max_length=500, blank=True, null=True)
+    user_badge_url = models.URLField(max_length=500, blank=True, null=True)
+
+    class Meta:
+        db_table = 'temporada_badge_plan'
+        verbose_name = 'Pin de temporada por plan'
+        verbose_name_plural = 'Pines de temporada por plan'
+        constraints = [
+            models.UniqueConstraint(fields=['temporada', 'plan'], name='uniq_temporada_plan_badge'),
+        ]
+
+    def __str__(self):
+        return f'{self.temporada.nombre} · {self.plan.nombre}'
+
+
+# Invalida el cache de pines de temporada ante cualquier cambio (admin o API).
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=TemporadaBadges)
+@receiver([post_save, post_delete], sender=TemporadaBadgePlan)
+@receiver([post_save, post_delete], sender=Plan)
+def _invalidar_cache_temporadas(**kwargs):
+    from .temporadas import invalidar_cache
+
+    invalidar_cache()

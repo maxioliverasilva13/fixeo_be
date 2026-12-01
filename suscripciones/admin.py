@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Plan, Subscripcion, CampanaMarketing
+from .models import Plan, Subscripcion, CampanaMarketing, TemporadaBadges, TemporadaBadgePlan
 
 
 @admin.register(Plan)
@@ -37,3 +37,22 @@ class SubscripcionAdmin(admin.ModelAdmin):
         'appstore_original_transaction_id',
     )
 
+
+
+
+class TemporadaBadgePlanInline(admin.TabularInline):
+    model = TemporadaBadgePlan
+    extra = 0
+    fields = ('plan', 'badge_mapa_url', 'user_badge_url')
+
+
+@admin.register(TemporadaBadges)
+class TemporadaBadgesAdmin(admin.ModelAdmin):
+    list_display = ('nombre', 'fecha_inicio', 'fecha_fin', 'repetir_anualmente', 'activa', 'prioridad')
+    fields = (
+        'nombre', 'fecha_inicio', 'fecha_fin', 'repetir_anualmente', 'activa', 'prioridad',
+        'decoracion_buscador_url',
+    )
+    list_filter = ('activa', 'repetir_anualmente')
+    search_fields = ('nombre',)
+    inlines = [TemporadaBadgePlanInline]

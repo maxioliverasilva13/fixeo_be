@@ -54,6 +54,7 @@ def _precio_para_filtro(r: dict) -> float | None:
     return float(p) if p is not None else None
 
 
+from suscripciones.temporadas import user_badge_efectivo
 from usuario.mapa_helpers import (
     batch_visibility_data as _batch_visibility_data,
     es_elegible_en_busqueda as _es_elegible_en_busqueda,
@@ -87,7 +88,9 @@ def _search_plan_fields(sub) -> dict:
     return {
         'plan_rank': int(precio * 1000),
         'plan_nombre': getattr(plan, 'nombre', None),
-        'plan_user_badge_url': getattr(plan, 'user_badge_url', None),
+        'plan_user_badge_url': user_badge_efectivo(
+            getattr(plan, 'id', None), getattr(plan, 'user_badge_url', None)
+        ),
         'plan_color': getattr(plan, 'color', None),
         'plan_slogan': getattr(plan, 'slogan', None),
     }

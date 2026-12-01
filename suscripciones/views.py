@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from datetime import timedelta
 
-from .models import Plan, Subscripcion, SubscripcionStatus, CampanaMarketing
+from .models import Plan, Subscripcion, SubscripcionStatus, CampanaMarketing, TemporadaBadges
 from .serializers import (
     PlanSerializer,
     PlanAdminSerializer,
@@ -20,6 +20,7 @@ from .serializers import (
     UsuarioSubscripcionActivaSerializer,
     CampanaMarketingSerializer,
     CampanaUsuarioInscriptoSerializer,
+    TemporadaBadgesSerializer,
 )
 from .services.app_store_service import get_app_store_service
 from .services.google_play_service import get_google_play_service
@@ -608,3 +609,51 @@ class AdminPlanDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated, IsAdminUser]
     serializer_class = PlanAdminSerializer
     queryset = Plan.objects.all()
+
+
+class AdminTemporadaListCreateView(generics.ListCreateAPIView):
+    """
+    GET/POST /suscripciones/admin/temporadas/
+    Temporadas (ej. Navidad) con pines de mapa / insignias especiales por plan.
+    """
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    serializer_class = TemporadaBadgesSerializer
+    queryset = TemporadaBadges.objects.filter(is_deleted=False).prefetch_related('badges__plan')
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class AdminTemporadaDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    GET/PATCH/DELETE /suscripciones/admin/temporadas/<pk>/
+    DELETE es borrado lógico.
+    """
+    permission_classes = [IsAuthenticated, IsAdminUser]
+    serializer_class = TemporadaBadgesSerializer
+    queryset = TemporadaBadges.objects.filter(is_deleted=False).prefetch_related('badges__plan')
+
+    def perform_update(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.activa = False
+        instance.save(update_fields=['is_deleted', 'deleted_at', 'activa', 'updated_at'])
+
+
+class TemporadaVigenteView(APIView):
+    """GET /planes/temporada-vigente/ — nombre de la temporada activa hoy (o null)."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from .temporadas import temporada_vigente
+        t = temporada_vigente()
+        if not t:
+            return Response({'temporada': None})
+        return Response({'temporada': {
+            'id': t.id,
+            'nombre': t.nombre,
+            'decoracion_buscador_url': t.decoracion_buscador_url or None,
+        }})

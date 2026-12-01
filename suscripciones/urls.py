@@ -14,6 +14,9 @@ from .views import (
     AdminCampanaUsuariosView,
     AdminPlanListCreateView,
     AdminPlanDetailView,
+    AdminTemporadaListCreateView,
+    AdminTemporadaDetailView,
+    TemporadaVigenteView,
     GooglePlaySubscribeView,
     GooglePlayCancelView,
     GooglePlayWebhookView,
@@ -25,6 +28,7 @@ from .views import (
 planes_urlpatterns = [
     path('', PlanListView.as_view(), name='plan-list'),
     path('<int:pk>/', PlanDetailView.as_view(), name='plan-detail'),
+    path('temporada-vigente/', TemporadaVigenteView.as_view(), name='temporada-vigente'),
 ]
 
 suscripciones_urlpatterns = [
@@ -40,6 +44,8 @@ suscripciones_urlpatterns = [
     path('admin/campanas/<int:pk>/usuarios/', AdminCampanaUsuariosView.as_view(), name='admin-campana-usuarios'),
     path('admin/planes/', AdminPlanListCreateView.as_view(), name='admin-plan-list'),
     path('admin/planes/<int:pk>/', AdminPlanDetailView.as_view(), name='admin-plan-detail'),
+    path('admin/temporadas/', AdminTemporadaListCreateView.as_view(), name='admin-temporada-list'),
+    path('admin/temporadas/<int:pk>/', AdminTemporadaDetailView.as_view(), name='admin-temporada-detail'),
 
     path('google-play/subscribe/', GooglePlaySubscribeView.as_view(), name='google-play-subscribe'),
     path('google-play/cancel/', GooglePlayCancelView.as_view(), name='google-play-cancel'),
