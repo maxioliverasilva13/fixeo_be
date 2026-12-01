@@ -508,6 +508,38 @@ class EmpresaViewSet(viewsets.ModelViewSet):
             }
         })
 
+    @action(detail=False, methods=['get', 'put'], url_path='mis-rubros')
+    def mis_rubros(self, request):
+        """GET: rubros del comercio del usuario logueado. PUT {rubro_ids: [...]}: los reemplaza
+        (1 a 10, activos). Si el comercio deja de vender productos se conservan."""
+        from rubro.serializers import RubroResumenSerializer
+        from rubro.utils import validar_rubro_ids
+
+        empresa = Empresa.objects.filter(admin_id=request.user).first()
+        if not empresa:
+            return Response(
+                {'error': 'No tenés una empresa'}, status=status.HTTP_404_NOT_FOUND
+            )
+        if request.method == 'PUT':
+            ids = request.data.get('rubro_ids')
+            if not isinstance(ids, list) or not all(
+                isinstance(i, int) and not isinstance(i, bool) for i in ids
+            ):
+                return Response(
+                    {'rubro_ids': ['Enviá una lista de ids de rubros.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                rubros = validar_rubro_ids(ids)
+            except serializers.ValidationError as exc:
+                return Response({'rubro_ids': exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+            empresa.rubros.set(rubros)
+        return Response({
+            'rubros': RubroResumenSerializer(
+                empresa.rubros.all().order_by('orden', 'nombre'), many=True
+            ).data
+        })
+
     @action(detail=False, methods=['get'], url_path='mi-empresa/clientes')
     def mi_empresa_clientes(self, request):
         """Cartera de clientes del profesional logueado: agrega Ordenes (productos/menú)

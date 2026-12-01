@@ -194,6 +194,18 @@ class AlertaProductoUrgente(BaseModel):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='abierta')
     expires_at = models.DateTimeField()
     comercios_notificados = models.PositiveIntegerField(default=0)
+    rubro = models.ForeignKey(
+        'rubro.Rubro',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='alertas',
+        help_text='Null solo en alertas viejas, anteriores a los rubros.',
+    )
+    ampliada_a_generalistas = models.BooleanField(
+        default=False,
+        help_text='Se avisó también a comercios de rubros generalistas (almacén, bazar).',
+    )
     respuesta_aceptada = models.ForeignKey(
         'RespuestaAlertaProducto',
         on_delete=models.SET_NULL,
@@ -211,6 +223,7 @@ class AlertaProductoUrgente(BaseModel):
         indexes = [
             models.Index(fields=['status', 'expires_at'], name='idx_alerta_prod_status_exp'),
             models.Index(fields=['usuario', 'status'], name='idx_alerta_prod_user_status'),
+            models.Index(fields=['rubro', 'status', 'expires_at'], name='idx_alerta_prod_rubro_st_exp'),
         ]
 
     def __str__(self):

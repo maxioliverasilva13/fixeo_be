@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rubro.models import Rubro
 from .models import AlertaProductoUrgente, AlertaProductoFoto, RespuestaAlertaProducto
 
 
@@ -16,6 +17,16 @@ class AlertaProductoUrgenteCreateSerializer(serializers.Serializer):
         allow_empty=True,
         max_length=3,
     )
+    rubro_id = serializers.IntegerField()
+    incluir_generalistas = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        rubro_id = attrs.pop('rubro_id')
+        rubro = Rubro.objects.filter(id=rubro_id, activo=True).first()
+        if rubro is None:
+            raise serializers.ValidationError({'rubro_id': 'El rubro no existe o no está disponible.'})
+        attrs['rubro'] = rubro
+        return attrs
 
     def validate_producto(self, value):
         cleaned = (value or '').strip()
@@ -83,6 +94,8 @@ class AlertaProductoUrgenteDetailSerializer(serializers.ModelSerializer):
     cantidad_disponibles = serializers.SerializerMethodField()
     mi_respuesta = serializers.SerializerMethodField()
     respuestas = serializers.SerializerMethodField()
+    rubro = serializers.SerializerMethodField()
+    puede_ampliar = serializers.SerializerMethodField()
 
     class Meta:
         model = AlertaProductoUrgente
@@ -103,7 +116,20 @@ class AlertaProductoUrgenteDetailSerializer(serializers.ModelSerializer):
             'cantidad_disponibles',
             'mi_respuesta',
             'respuestas',
+            'rubro',
+            'ampliada_a_generalistas',
+            'puede_ampliar',
         ]
+
+    def get_rubro(self, obj):
+        rubro = obj.rubro
+        if not rubro:
+            return None
+        return {'id': rubro.id, 'nombre': rubro.nombre, 'icono': rubro.icono}
+
+    def get_puede_ampliar(self, obj):
+        # Lo calcula la vista (create/retrieve) porque requiere una consulta geográfica.
+        return bool(getattr(obj, '_puede_ampliar', False))
 
     def get_localizacion(self, obj):
         loc = obj.localizacion

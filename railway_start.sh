@@ -176,6 +176,7 @@ python manage.py collectstatic --noinput
 echo "🌱 Ejecutando seeds..."
 python manage.py seed_roles || echo "⚠️  Seed roles ya ejecutado o falló"
 python manage.py seed_profesiones || echo "⚠️  Seed profesiones ya ejecutado o falló"
+python manage.py seed_rubros || echo "⚠️  Seed rubros ya ejecutado o falló"
 python manage.py seed_plans || echo "⚠️  Seed planes ya ejecutado o falló"
 python manage.py seed_admin || echo "⚠️  Seed admin ya ejecutado o falló"
 

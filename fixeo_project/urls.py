@@ -17,6 +17,7 @@ urlpatterns = [
     path('api/usuarios/', include('usuario.urls')),
     path('api/roles/', include('rol.urls')),
     path('api/profesiones/', include('profesion.urls')),
+    path('api/rubros/', include('rubro.urls')),
     path('api/disponibilidades/', include('disponibilidad.urls')),
     path('api/usuario-profesiones/', include('usuario_profesion.urls')),
     path('api/usuario-localizaciones/', include('usuario_localizacion.urls')),

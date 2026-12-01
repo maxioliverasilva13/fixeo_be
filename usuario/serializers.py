@@ -520,6 +520,13 @@ class RegistroSerializer(serializers.Serializer):
     vende_productos = serializers.BooleanField(required=False, default=False)
     vende_servicios = serializers.BooleanField(required=False, default=True)
     vende_menu_diario = serializers.BooleanField(required=False, default=False)
+    # Rubros de venta (1 a 10). Obligatorio si la empresa vende productos.
+    rubro_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=True,
+        default=list,
+    )
     rango_mapa_km = serializers.FloatField(required=False, allow_null=True)
     compartir_ubicacion_mapa = serializers.BooleanField(required=False, allow_null=True)
     # Registro email/password: token emitido tras verificar el código OTP.
@@ -592,6 +599,15 @@ class RegistroSerializer(serializers.Serializer):
                 raise serializers.ValidationError({
                     'latitude': 'La ubicación es obligatoria para registrar una empresa.',
                 })
+            rubro_ids = attrs.get('rubro_ids') or []
+            if vende_productos:
+                from rubro.utils import validar_rubro_ids
+                try:
+                    attrs['rubros'] = validar_rubro_ids(rubro_ids)
+                except serializers.ValidationError as exc:
+                    raise serializers.ValidationError({'rubro_ids': exc.detail})
+            else:
+                attrs['rubros'] = []
             if attrs.get('rango_mapa_km') is None:
                 attrs['rango_mapa_km'] = Decimal('10.00')
             if attrs.get('compartir_ubicacion_mapa') is None:

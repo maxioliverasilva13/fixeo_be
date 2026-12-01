@@ -668,7 +668,7 @@ class UsuarioViewSet(viewsets.ModelViewSet):
                             f"Ya existe una empresa con el nombre '{nombre_empresa}'"
                         )
                     pais_codigo = Empresa.COUNTRY_NAME_TO_CODE.get(pais_nombre.strip().lower()) if pais_nombre else None
-                    crear_empresa(
+                    empresa_creada = crear_empresa(
                         nombre=nombre_empresa,
                         ubicacion=data.get('direction_name') or '',
                         latitud=lat,
@@ -683,6 +683,8 @@ class UsuarioViewSet(viewsets.ModelViewSet):
                         compartir_ubicacion_mapa=data.get('compartir_ubicacion_mapa', True),
                         pais=pais_codigo,
                     )
+                    if data.get('rubros'):
+                        empresa_creada.rubros.set(data['rubros'])
 
                 usuario_id = usuario.id
 

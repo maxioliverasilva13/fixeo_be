@@ -504,10 +504,11 @@ class TrabajoViewSet(viewsets.ModelViewSet):
             productos_online = 0
             empresa_productos = Empresa.objects.filter(
                 admin_id=logged_user, vende_productos=True, is_deleted=False
-            ).exists()
+            ).first()
             if empresa_productos and localizacion_usuario and localizacion_usuario.localizacion:
                 from trabajos.models import AlertaProductoUrgente
                 from localizacion.utils import calcular_distancia_km as _calc_dist
+                from rubro.utils import alertas_visibles_para_empresa
 
                 rango = float(getattr(logged_user, 'rango_mapa_km', None) or 10)
                 lat_u = float(localizacion_usuario.localizacion.latitud)
@@ -521,8 +522,10 @@ class TrabajoViewSet(viewsets.ModelViewSet):
                     .exclude(usuario=logged_user)
                     .exclude(respuestas__profesional=logged_user)
                     .select_related('localizacion')
-                    .distinct()
                 )
+                alertas_prod = alertas_visibles_para_empresa(
+                    empresa_productos, alertas_prod
+                ).distinct()
                 for alerta in alertas_prod:
                     loc = alerta.localizacion
                     if not loc or loc.latitud is None or loc.longitud is None:

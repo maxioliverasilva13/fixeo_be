@@ -382,6 +382,302 @@
 			]
 		},
 		{
+			"name": "Rubros",
+			"item": [
+				{
+					"name": "Listar rubros activos (público)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/rubros/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Sugerir rubro por texto (público)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/rubros/sugerir?texto=remera talle M/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"sugerir?texto=remera talle M",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Admin: listar rubros",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/rubros/admin/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"admin",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Admin: crear rubro",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombre\": \"Libros usados\",\n  \"descripcion\": \"Novelas, textos\",\n  \"icono\": \"book-open\",\n  \"palabras_clave\": [\n    \"novela\",\n    \"cuento\"\n  ],\n  \"es_generalista\": false,\n  \"orden\": 30,\n  \"activo\": true\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/rubros/admin/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"admin",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Admin: actualizar rubro",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"activo\": false\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/rubros/admin/1/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"admin",
+								"1",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Admin: eliminar rubro (400 si está en uso)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/rubros/admin/1/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"admin",
+								"1",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Admin: reordenar rubros",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "[\n  {\n    \"id\": 1,\n    \"orden\": 1\n  },\n  {\n    \"id\": 2,\n    \"orden\": 2\n  }\n]"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/rubros/admin/orden/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"rubros",
+								"admin",
+								"orden",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Mis rubros (comercio): ver",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/empresas/mis-rubros/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"empresas",
+								"mis-rubros",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Mis rubros (comercio): guardar (1 a 10)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"rubro_ids\": [\n    1,\n    4\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/empresas/mis-rubros/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"empresas",
+								"mis-rubros",
+								""
+							]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "Alertas urgentes de producto",
+			"item": [
+				{
+					"name": "Crear alerta (rubro obligatorio salvo transición)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"producto\": \"remera talle M\",\n  \"cantidad\": 1,\n  \"latitud\": -34.9,\n  \"longitud\": -56.19,\n  \"direccion\": \"Centro\",\n  \"rubro_id\": 1,\n  \"incluir_generalistas\": false\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/trabajos/urgente-productos/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"trabajos",
+								"urgente-productos",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Ampliar a almacenes y bazares (solo status sin_entrega)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/trabajos/urgente-productos/1/ampliar/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"trabajos",
+								"urgente-productos",
+								"1",
+								"ampliar",
+								""
+							]
+						}
+					}
+				},
+				{
+					"name": "Listado del comercio (filtrado por sus rubros)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/trabajos/urgente-productos/",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"trabajos",
+								"urgente-productos",
+								""
+							]
+						}
+					}
+				}
+			]
+		},
+		{
 			"name": "Disponibilidades",
 			"item": [
 				{

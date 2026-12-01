@@ -11,6 +11,8 @@ from empresas.models import Empresa
 from localizacion.models import Localizacion
 from localizacion.utils import calcular_distancia_km
 from notificaciones.tasks import notificar_usuario, notificar_usuarios_multiple
+from rubro.models import Rubro
+from rubro.utils import alertas_visibles_para_empresa
 from usuario.zonas_utils import filtrar_profesionales_fuera_zonas_exclusion
 from usuario_localizacion.models import UsuarioLocalizacion
 
@@ -33,7 +35,15 @@ def _alerta_producto_data_for_mensaje(alerta: AlertaProductoUrgente) -> dict:
         'marca_modelo': alerta.marca_modelo or '',
         'status': alerta.status,
         'detalles': (alerta.detalles or '')[:160],
+        'rubro': _rubro_resumen(alerta),
     }
+
+
+def _rubro_resumen(alerta: AlertaProductoUrgente):
+    rubro = alerta.rubro
+    if not rubro:
+        return None
+    return {'id': rubro.id, 'nombre': rubro.nombre, 'icono': rubro.icono}
 
 
 def _mensaje_resolucion_alerta(alerta: AlertaProductoUrgente) -> str:
@@ -132,8 +142,17 @@ def _abrir_chat_resolucion_alerta(usuario, alerta: AlertaProductoUrgente, respue
     return chat.id
 
 
-def _buscar_comercios_productos_cercanos(latitud, longitud, excluir_usuario_id=None):
-    """Comercios con vende_productos cuyo admin cubre el punto con rango_mapa_km."""
+def _buscar_comercios_productos_cercanos(
+    latitud,
+    longitud,
+    excluir_usuario_id=None,
+    rubro_ids=None,
+):
+    """Comercios con vende_productos cuyo admin cubre el punto con rango_mapa_km.
+
+    Con `rubro_ids` solo devuelve comercios que tengan alguno de esos rubros.
+    `rubro_ids=None` no filtra por rubro (solo alertas viejas, sin rubro).
+    """
     lat = float(latitud)
     lng = float(longitud)
 
@@ -156,6 +175,7 @@ def _buscar_comercios_productos_cercanos(latitud, longitud, excluir_usuario_id=N
             AND ul.deleted_at IS NULL
             AND l.deleted_at IS NULL
             {excluir_clause}
+            {rubro_clause}
         ORDER BY e.admin_id_id, ul.es_principal DESC NULLS LAST
     ),
     con_distancia AS (
@@ -179,20 +199,89 @@ def _buscar_comercios_productos_cercanos(latitud, longitud, excluir_usuario_id=N
     ORDER BY distancia_km ASC;
     """
 
+    # Orden de los %s: excluir, rubros, y al final las coordenadas del CTE con_distancia.
     excluir_clause = ""
+    rubro_clause = ""
+    params = []
     if excluir_usuario_id:
         excluir_clause = "AND e.admin_id_id != %s"
-        params = [excluir_usuario_id, lat, lng, lat]
-    else:
-        params = [lat, lng, lat]
+        params.append(excluir_usuario_id)
+    if rubro_ids is not None:
+        rubro_clause = """AND EXISTS (
+                SELECT 1 FROM empresa_rubros er
+                WHERE er.empresa_id = e.id AND er.rubro_id = ANY(%s)
+            )"""
+        params.append(list(rubro_ids))
+    params.extend([lat, lng, lat])
 
-    query = query.format(excluir_clause=excluir_clause)
+    query = query.format(excluir_clause=excluir_clause, rubro_clause=rubro_clause)
 
     with connection.cursor() as cursor:
         cursor.execute(query, params)
         ids = [row[0] for row in cursor.fetchall()]
 
     return filtrar_profesionales_fuera_zonas_exclusion(ids, lat, lng)
+
+
+def _ids_rubros_generalistas():
+    return list(Rubro.objects.filter(activo=True, es_generalista=True).values_list('id', flat=True))
+
+
+def _comercios_para_alerta(alerta, latitud, longitud, incluir_generalistas=False):
+    """Comercios a avisar según el rubro de la alerta. Sin rubro (alertas viejas):
+    todos los comercios cercanos, como antes de los rubros."""
+    if alerta.rubro_id is None:
+        return _buscar_comercios_productos_cercanos(
+            latitud, longitud, excluir_usuario_id=alerta.usuario_id
+        )
+    rubro_ids = [alerta.rubro_id]
+    if incluir_generalistas:
+        rubro_ids += _ids_rubros_generalistas()
+    return _buscar_comercios_productos_cercanos(
+        latitud,
+        longitud,
+        excluir_usuario_id=alerta.usuario_id,
+        rubro_ids=rubro_ids,
+    )
+
+
+def _hay_generalistas_cerca(alerta, latitud, longitud):
+    """True si ampliar la alerta a rubros generalistas alcanzaría a algún comercio."""
+    if alerta.rubro_id is None or alerta.ampliada_a_generalistas:
+        return False
+    generalistas = _ids_rubros_generalistas()
+    if not generalistas:
+        return False
+    return bool(
+        _buscar_comercios_productos_cercanos(
+            latitud,
+            longitud,
+            excluir_usuario_id=alerta.usuario_id,
+            rubro_ids=generalistas,
+        )
+    )
+
+
+def _notificar_comercios_alerta(alerta, comercios):
+    if not comercios:
+        return
+    if alerta.rubro_id:
+        titulo = f'Alerta de {alerta.rubro.nombre}'
+    else:
+        titulo = 'Nueva alerta urgente de producto'
+    data = {
+        'deep_link': f'/alertas/productos/{alerta.id}',
+        'entity_id': alerta.id,
+        'tipo': 'nueva_alerta_producto_urgente',
+    }
+    if alerta.rubro_id:
+        data['rubro_id'] = alerta.rubro_id
+    notificar_usuarios_multiple.delay(
+        usuarios_ids=comercios,
+        titulo=titulo,
+        mensaje=f'{alerta.producto[:80]} · cantidad {alerta.cantidad}',
+        data=data,
+    )
 
 
 def _get_localizacion_usuario(usuario):
@@ -246,22 +335,27 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
                 es_principal=False,
             )
 
-        comercios = _buscar_comercios_productos_cercanos(
-            latitud, longitud, excluir_usuario_id=usuario.id
-        )
+        rubro = data.get('rubro')
+        incluir_generalistas = bool(data.get('incluir_generalistas')) and rubro is not None
 
-        alerta = AlertaProductoUrgente.objects.create(
+        alerta = AlertaProductoUrgente(
             usuario=usuario,
             producto=data['producto'],
             cantidad=data.get('cantidad') or 1,
             marca_modelo=(data.get('marca_modelo') or '').strip(),
             detalles=(data.get('detalles') or '').strip(),
             localizacion=localizacion,
-            status='sin_entrega' if not comercios else 'abierta',
+            rubro=rubro,
+            ampliada_a_generalistas=incluir_generalistas,
             expires_at=timezone.now() + timedelta(hours=DEFAULT_TTL_HOURS),
-            comercios_notificados=len(comercios),
             created_by=usuario,
         )
+        comercios = _comercios_para_alerta(
+            alerta, latitud, longitud, incluir_generalistas=incluir_generalistas
+        )
+        alerta.status = 'abierta' if comercios else 'sin_entrega'
+        alerta.comercios_notificados = len(comercios)
+        alerta.save()
 
         fotos = data.get('fotos') or []
         if fotos:
@@ -272,21 +366,62 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
                 ]
             )
 
-        if comercios:
-            notificar_usuarios_multiple.delay(
-                usuarios_ids=comercios,
-                titulo='Nueva alerta urgente de producto',
-                mensaje=f'{data["producto"][:80]} · cantidad {data.get("cantidad") or 1}',
-                data={
-                    'deep_link': f'/alertas/productos/{alerta.id}',
-                    'entity_id': alerta.id,
-                    'tipo': 'nueva_alerta_producto_urgente',
-                },
-            )
+        _notificar_comercios_alerta(alerta, comercios)
+
+        if not comercios:
+            alerta._puede_ampliar = _hay_generalistas_cerca(alerta, latitud, longitud)
 
         return Response(
             AlertaProductoUrgenteDetailSerializer(alerta, context={'request': request}).data,
             status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def ampliar(self, request, pk=None):
+        """Re-envía una alerta sin entrega también a comercios de rubros generalistas."""
+        try:
+            alerta = (
+                AlertaProductoUrgente.objects.select_for_update(of=('self',))
+                .select_related('rubro', 'localizacion', 'usuario')
+                .get(id=pk, is_deleted=False, usuario=request.user)
+            )
+        except AlertaProductoUrgente.DoesNotExist:
+            return Response({'error': 'Alerta no encontrada'}, status=status.HTTP_404_NOT_FOUND)
+
+        if alerta.status != 'sin_entrega':
+            return Response(
+                {'error': 'Solo se puede ampliar una alerta sin entrega'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if alerta.expires_at <= timezone.now():
+            return Response({'error': 'Esta alerta expiró'}, status=status.HTTP_400_BAD_REQUEST)
+        if alerta.rubro_id is None or alerta.ampliada_a_generalistas or not alerta.localizacion_id:
+            return Response(
+                {'error': 'Esta alerta no se puede ampliar'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        loc = alerta.localizacion
+        comercios = _comercios_para_alerta(
+            alerta, loc.latitud, loc.longitud, incluir_generalistas=True
+        )
+        if not comercios:
+            return Response(
+                {'error': 'No hay almacenes ni bazares cerca para avisar'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        alerta.ampliada_a_generalistas = True
+        alerta.status = 'abierta'
+        alerta.comercios_notificados = len(comercios)
+        alerta.save(update_fields=[
+            'ampliada_a_generalistas', 'status', 'comercios_notificados', 'updated_at',
+        ])
+        _notificar_comercios_alerta(alerta, comercios)
+
+        return Response(
+            AlertaProductoUrgenteDetailSerializer(alerta, context={'request': request}).data
         )
 
     def list(self, request):
@@ -320,9 +455,10 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
             )
             .exclude(usuario=usuario)
             .exclude(status__in=['cancelada', 'expirada', 'resuelta', 'sin_entrega'])
-            .select_related('usuario', 'localizacion')
+            .select_related('usuario', 'localizacion', 'rubro')
             .prefetch_related('fotos', 'respuestas')
         )
+        qs = alertas_visibles_para_empresa(empresa, qs)
 
         if status_filter in ('abierta', 'en_respuesta'):
             qs = qs.filter(status=status_filter)
@@ -389,7 +525,7 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         try:
             alerta = (
-                AlertaProductoUrgente.objects.select_related('usuario', 'localizacion')
+                AlertaProductoUrgente.objects.select_related('usuario', 'localizacion', 'rubro')
                 .prefetch_related('fotos', 'respuestas__profesional', 'respuestas__empresa')
                 .get(id=pk, is_deleted=False)
             )
@@ -397,6 +533,15 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
             return Response({'error': 'Alerta no encontrada'}, status=status.HTTP_404_NOT_FOUND)
 
         _expire_if_needed(alerta)
+        if (
+            alerta.usuario_id == request.user.id
+            and alerta.status == 'sin_entrega'
+            and alerta.expires_at > timezone.now()
+            and alerta.localizacion_id
+        ):
+            alerta._puede_ampliar = _hay_generalistas_cerca(
+                alerta, alerta.localizacion.latitud, alerta.localizacion.longitud
+            )
         return Response(
             AlertaProductoUrgenteDetailSerializer(alerta, context={'request': request}).data
         )
@@ -406,7 +551,7 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
         status_filter = request.query_params.get('status')
         qs = (
             AlertaProductoUrgente.objects.filter(usuario=request.user, is_deleted=False)
-            .select_related('localizacion', 'usuario')
+            .select_related('localizacion', 'usuario', 'rubro')
             .prefetch_related('fotos', 'respuestas__profesional', 'respuestas__empresa')
             .order_by('-created_at')
         )
@@ -460,6 +605,14 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
         if not empresa:
             return Response(
                 {'error': 'Solo comercios con venta de productos pueden responder'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not alertas_visibles_para_empresa(
+            empresa, AlertaProductoUrgente.objects.filter(id=alerta.id)
+        ).exists():
+            return Response(
+                {'error': 'Esta alerta no corresponde a tu rubro'},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -626,7 +779,7 @@ class AlertaProductoUrgenteViewSet(viewsets.ViewSet):
             RespuestaAlertaProducto.objects.filter(
                 profesional=request.user, is_deleted=False
             )
-            .select_related('alerta', 'alerta__localizacion', 'alerta__usuario', 'empresa')
+            .select_related('alerta', 'alerta__localizacion', 'alerta__usuario', 'alerta__rubro', 'empresa')
             .prefetch_related('alerta__fotos')
             .order_by('-created_at')
         )

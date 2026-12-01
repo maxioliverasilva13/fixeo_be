@@ -54,6 +54,13 @@ class Empresa(BaseModel):
         default=False,
         help_text='Si es True, la empresa ofrece menú diario (carta por día de la semana).',
     )
+    rubros = models.ManyToManyField(
+        'rubro.Rubro',
+        blank=True,
+        related_name='empresas',
+        db_table='empresa_rubros',
+        help_text='Rubros de productos (1 a 10). Definen qué alertas urgentes de producto recibe.',
+    )
     acepta_efectivo = models.BooleanField(default=True)
     acepta_tarjeta = models.BooleanField(default=True)
     is_mercadopago_vinculado = models.BooleanField(default=False)

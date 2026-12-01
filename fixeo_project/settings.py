@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     'usuario',
     'rol',
     'profesion',
+    'rubro',
     'disponibilidad',
     'usuario_profesion',
     'usuario_localizacion',

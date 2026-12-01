@@ -18,6 +18,7 @@ class EmpresaSerializer(serializers.ModelSerializer):
     tiene_landing_activa = serializers.SerializerMethodField()
     visitas_perfil_count = serializers.SerializerMethodField()
     admin_correo = serializers.SerializerMethodField()
+    rubros = serializers.SerializerMethodField()
 
     class Meta:
         model = Empresa
@@ -34,6 +35,7 @@ class EmpresaSerializer(serializers.ModelSerializer):
             'vende_productos',
             'vende_servicios',
             'vende_menu_diario',
+            'rubros',
             'acepta_efectivo',
             'acepta_tarjeta',
             'is_mercadopago_vinculado',
@@ -61,6 +63,10 @@ class EmpresaSerializer(serializers.ModelSerializer):
             'admin_correo',
         ]
         read_only_fields = ['currency', 'moneda_local', 'tiene_landing_activa', 'admin_correo', 'subdomain']
+
+    def get_rubros(self, obj):
+        from rubro.serializers import RubroResumenSerializer
+        return RubroResumenSerializer(obj.rubros.all().order_by('orden', 'nombre'), many=True).data
 
     def get_visitas_perfil_count(self, obj):
         """Solo visible para el admin del sistema o el dueño de la empresa."""

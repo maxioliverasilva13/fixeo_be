@@ -89,6 +89,11 @@ class MensajesSerializer(serializers.ModelSerializer):
             'marca_modelo': alerta.marca_modelo or '',
             'status': alerta.status,
             'detalles': (alerta.detalles or '')[:160],
+            'rubro': (
+                {'id': alerta.rubro.id, 'nombre': alerta.rubro.nombre, 'icono': alerta.rubro.icono}
+                if alerta.rubro
+                else None
+            ),
         }
 
 class MensajeCreateSerializer(serializers.Serializer):
